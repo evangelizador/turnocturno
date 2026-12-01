@@ -11,7 +11,7 @@ from ultralytics import YOLO
 
 # ---------- configuracion ----------
 RUTA_MODELO = "modelo/semaforos.pt"
-CONFIANZA_MINIMA = 0.4      
+CONFIANZA_MINIMA = 0.4   #0.25  #0.35    
 ANCHO_VIDEO = 960          
 
 # aviso y color (BGR) para cada clase del modelo

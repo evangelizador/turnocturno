@@ -139,7 +139,7 @@ def main():
     video.release()
     salida.release()
 
-    print("Listo, se guardo salida_semaforo.mp4")
+    print("Se guardo salida_semaforo.mp4")
     print("Cuadros en rojo:", cuadros_rojo)
     print("Cuadros en amarillo:", cuadros_amarillo)
     print("Cuadros en verde:", cuadros_verde)

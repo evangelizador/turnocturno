@@ -42,7 +42,7 @@ cd turnocturno
 pip install ultralytics opencv-python
 ```
 
-Después se mete un video de manejo en la carpeta (por ejemplo `prueba1.mp4`) y se corre:
+Después se mete un video de manejo en la carpeta y se corre:
 
 ```
 python semaforo_auto.py prueba1.mp4

@@ -40,7 +40,6 @@ El modelo que nos dio el profe funciona bien con semáforos cercanos y con buena
 - `servidor.py`: servidor sencillo para abrir la página.
 - `web/`: la página web (index.html, estilos.css, app.js y la carpeta lib con onnxruntime).
 - `pruebas/probar_cuadros.py`: prueba el detector con 60 cuadros reales (30 de noche y 30 de día) que ya tienen anotado el color correcto.
-- `RESULTADOS_PRUEBAS.md`: resultados de las pruebas y cómo se escogió la zona de detección.
 - `exportar_onnx.py`: pasa los modelos a ONNX para que corran en el navegador (se corre una vez).
 - `modelo/semaforos.onnx` y `modelo/yolov8s.onnx`: los modelos ya pasados a ONNX (los crea `exportar_onnx.py`).
 - `modelo/semaforos.pt`: el modelo del profe, entrenado para detectar semáforos.
@@ -104,7 +103,7 @@ Se sacaron 60 cuadros de `prueba1.mp4` (noche) y `prueba2.mp4` (día) y se anot�
 python pruebas/probar_cuadros.py
 ```
 
-Con el modo combinado acierta 58 de 60 (28 de 30 de noche y 30 de 30 de día) y no inventa semáforos. Los detalles están en `RESULTADOS_PRUEBAS.md`.
+Con el modo combinado acierta 58 de 60 (28 de 30 de noche y 30 de 30 de día) y no inventa semáforos.
 
 ## Si algo falla
 

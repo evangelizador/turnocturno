@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Turnocturno · Detector de semáforos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="estilos.css">
+  <!-- ONNX Runtime Web: corre el modelo YOLOv8 dentro del navegador -->
+  <script src="lib/ort.min.js"></script>
+</head>
+<body>
+
+  <main class="cabina">
+
+    <!-- Parabrisas: aquí se ve el video del camino -->
+    <div class="marco-parabrisas">
+    <section id="parabrisas" class="parabrisas">
+
+      <!-- Retrovisor: cuelga del techo, encima del vidrio -->
+      <div class="retrovisor">
+        <span class="marca">TURNOCTURNO</span>
+        <span id="reloj" class="reloj">--:--</span>
+        <span id="estado-modelo" class="estado-modelo cargando">Cargando modelo…</span>
+      </div>
+      <video id="video" muted playsinline></video>
+      <canvas id="capa"></canvas>
+
+      <!-- HUD proyectado en el parabrisas -->
+      <div id="hud" class="hud ninguno">
+        <span class="hud-punto"></span>
+        <span id="hud-texto">SIN SEMÁFORO A LA VISTA</span>
+      </div>
+
+      <!-- Pantalla que se ve antes de cargar un video -->
+      <div id="pantalla-inicio" class="pantalla-inicio">
+        <h1>Detector de semáforos</h1>
+        <p>Carga un video de manejo o usa la cámara. El modelo YOLOv8 busca los semáforos
+          y te dice qué hacer, como si fueras manejando.</p>
+        <div class="botones-inicio">
+          <label class="boton principal">
+            Elegir video
+            <input id="entrada-video-2" type="file" accept="video/*" hidden>
+          </label>
+          <button id="boton-camara-2" class="boton">Usar cámara</button>
+        </div>
+        <p class="pista">También puedes arrastrar un video aquí.</p>
+      </div>
+
+      <!-- Marco del parabrisas (pilares del auto) -->
+      <div class="pilar izquierdo"></div>
+      <div class="pilar derecho"></div>
+    </section>
+    </div>
+
+    <!-- Tablero -->
+    <section class="tablero">
+
+      <!-- Velocímetro -->
+      <div class="instrumento velocimetro">
+        <svg viewBox="0 0 200 200" class="medidor">
+          <path class="medidor-fondo" d="M 43.43 156.57 A 80 80 0 1 1 156.57 156.57" />
+          <path id="medidor-arco" class="medidor-arco" d="M 43.43 156.57 A 80 80 0 1 1 156.57 156.57" />
+          <g id="aguja" class="aguja">
+            <line x1="100" y1="100" x2="100" y2="35" />
+            <circle cx="100" cy="100" r="7" />
+          </g>
+        </svg>
+        <div class="lectura">
+          <span id="velocidad">0</span>
+          <small>km/h</small>
+        </div>
+        <div id="accion-auto" class="accion-auto">Detenido</div>
+      </div>
+
+      <!-- Indicador central del semáforo + volante -->
+      <div class="centro">
+        <div class="cluster">
+          <div class="semaforo-panel">
+            <div id="luz-red" class="luz roja"></div>
+            <div id="luz-yellow" class="luz amarilla"></div>
+            <div id="luz-green" class="luz verde"></div>
+          </div>
+          <div class="cluster-texto">
+            <span class="etiqueta">Semáforo detectado</span>
+            <strong id="accion">—</strong>
+            <span id="confianza" class="confianza">Confianza: —</span>
+          </div>
+        </div>
+        <div class="volante">
+          <svg viewBox="0 0 260 260" class="volante-svg">
+            <defs>
+              <linearGradient id="cuero" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#4a4f5a" />
+                <stop offset=".45" stop-color="#23262d" />
+                <stop offset="1" stop-color="#14161b" />
+              </linearGradient>
+              <radialGradient id="cubo-grad" cx=".5" cy=".35" r=".8">
+                <stop offset="0" stop-color="#3a3f4a" />
+                <stop offset="1" stop-color="#15181d" />
+              </radialGradient>
+            </defs>
+            <!-- rayos: de los lados hacia el centro -->
+            <path d="M 22 138 Q 70 118 112 128 L 112 168 Q 70 160 28 172 Z" fill="#1c1f26" stroke="#2f343e" stroke-width="2" />
+            <path d="M 238 138 Q 190 118 148 128 L 148 168 Q 190 160 232 172 Z" fill="#1c1f26" stroke="#2f343e" stroke-width="2" />
+            <!-- aro de cuero -->
+            <circle cx="130" cy="130" r="112" fill="none" stroke="#0b0c0f" stroke-width="30" />
+            <circle cx="130" cy="130" r="112" fill="none" stroke="url(#cuero)" stroke-width="26" />
+            <!-- costura -->
+            <circle cx="130" cy="130" r="112" fill="none" stroke="#8c95a6" stroke-width="1.2" stroke-dasharray="4 5" opacity=".55" />
+            <!-- marca del centro arriba -->
+            <rect x="124" y="5" width="12" height="26" rx="2" fill="#c9cdd6" opacity=".9" />
+            <!-- cubo central -->
+            <circle cx="130" cy="146" r="40" fill="url(#cubo-grad)" stroke="#0b0c0f" stroke-width="3" />
+            <circle cx="130" cy="146" r="40" fill="none" stroke="#4a4f5a" stroke-width="1" />
+            <text x="130" y="157" text-anchor="middle" class="volante-letra">T</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Pantalla central del auto: controles y estadísticas -->
+      <div class="pantalla-central">
+        <div class="pestanas">
+          <span>Controles</span>
+        </div>
+
+        <div class="controles">
+          <label class="boton">
+            Video
+            <input id="entrada-video" type="file" accept="video/*" hidden>
+          </label>
+          <button id="boton-camara" class="boton">Cámara</button>
+          <button id="boton-pausa" class="boton" disabled>Pausa</button>
+        </div>
+
+        <label class="control-rango">
+          <span>Confianza mínima: <b id="valor-confianza">0.40</b></span>
+          <input id="rango-confianza" type="range" min="0.10" max="0.90" step="0.05" value="0.40">
+        </label>
+
+        <div class="interruptores">
+          <label><input id="chk-voz" type="checkbox"> Aviso por voz</label>
+          <label><input id="chk-cajas" type="checkbox" checked> Mostrar cajas</label>
+        </div>
+
+        <label id="caja-modelo" class="boton boton-modelo oculto">
+          Elegir modelo (.onnx)
+          <input id="entrada-modelo" type="file" accept=".onnx" hidden>
+        </label>
+
+        <div class="estadisticas">
+          <div><span class="num rojo" id="cuenta-red">0</span><small>rojo</small></div>
+          <div><span class="num amarillo" id="cuenta-yellow">0</span><small>amarillo</small></div>
+          <div><span class="num verde" id="cuenta-green">0</span><small>verde</small></div>
+          <div><span class="num gris" id="cuenta-ninguno">0</span><small>sin semáforo</small></div>
+        </div>
+        <p class="rendimiento">Cuadros analizados: <b id="cuadros">0</b> · <b id="ms">—</b> ms por cuadro</p>
+      </div>
+
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

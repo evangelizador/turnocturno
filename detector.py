@@ -10,9 +10,10 @@ import cv2
 from ultralytics import YOLO
 
 RUTA_MODELO_PROFE = "modelo/semaforos.pt"
-RUTA_MODELO_GENERAL = "modelo/yolov8n.pt"
+RUTA_MODELO_GENERAL = "modelo/yolov8s.pt"   # el "s" es mas grande que el "n" y encuentra mas semaforos
 CLASE_SEMAFORO = 9           # en el YOLO normal (COCO) la clase 9 es "traffic light"
 CONFIANZA_GENERAL = 0.1      # el modelo general casi nunca esta muy seguro con semaforos chicos
+FRANJA_ARRIBA = 0.62         # los semaforos estan arriba, asi que solo se revisa el 62% de arriba del cuadro (se ven mas grandes)
 
 modelos = {}                 # aqui se guardan los modelos para cargarlos una sola vez
 
@@ -59,7 +60,10 @@ def color_del_recorte(recorte):
 
 def detectar_general(cuadro):
     modelo = cargar("general", RUTA_MODELO_GENERAL)
-    resultado = modelo(cuadro, conf=CONFIANZA_GENERAL, imgsz=1280, classes=[CLASE_SEMAFORO], verbose=False)[0]
+    # se recorta la parte de arriba del cuadro: ahi estan los semaforos y asi el modelo los ve mas grandes
+    alto_franja = int(cuadro.shape[0] * FRANJA_ARRIBA)
+    franja = cuadro[0:alto_franja, :]
+    resultado = modelo(franja, conf=CONFIANZA_GENERAL, imgsz=1280, classes=[CLASE_SEMAFORO], verbose=False)[0]
     lista = []
     for caja in resultado.boxes:
         x1, y1, x2, y2 = [int(v) for v in caja.xyxy[0]]
@@ -68,7 +72,7 @@ def detectar_general(cuadro):
         # un semaforo no es ni muy flaco ni muy ancho (asi se quitan anuncios, postes, etc.)
         if ancho < 4 or alto < 4 or alto / ancho > 4 or alto / ancho < 0.3:
             continue
-        color = color_del_recorte(cuadro[y1:y2, x1:x2])
+        color = color_del_recorte(franja[y1:y2, x1:x2])
         if color is None:
             continue
         lista.append({"color": color, "confianza": float(caja.conf[0]), "caja": (x1, y1, x2, y2)})

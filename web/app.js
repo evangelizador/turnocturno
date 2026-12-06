@@ -11,8 +11,13 @@ const RUTA_MODELO_GENERAL = "../modelo/yolov8s.onnx";
 const GENERAL_ANCHO = 1280;     // el modelo general revisa solo la parte de arriba del cuadro,
 const GENERAL_ALTO = 448;       // por eso su entrada es ancha (1280x448) y no cuadrada
 const FRANJA_ARRIBA = 0.62;     // se revisa el 62% de arriba, ahí están los semáforos
-const CONFIANZA_GENERAL = 0.1;
+const CONFIANZA_GENERAL = 0.25;  // más alto = menos falsos semáforos (con 0.1 detectaba luces que no eran)
 const CLASE_SEMAFORO = 9;       // en COCO la clase 9 es "traffic light"
+
+// ZONA DE DETECCIÓN: solo se toman en cuenta los semáforos cuyo centro cae dentro de este rectángulo
+// (valores de 0 a 1 respecto al tamaño del video). Así se ignoran los de las banquetas, los peatonales,
+// los de otras calles, etc. Se puede cambiar para hacerla más grande o más chica.
+const ZONA = { x1: 0.22, x2: 0.85, y1: 0.0, y2: 0.50 };
 const TAMANO = 640;            // el modelo se entrenó con imágenes de 640x640
 const IOU_MINIMO = 0.45;       // para quitar cajas repetidas (NMS)
 const CUADROS_HISTORIAL = 5;   // igual que en Python: color más repetido en 5 cuadros
@@ -149,11 +154,21 @@ function detenerCamara() {
   }
 }
 
+let direccionVideo = null;      // dirección temporal del video elegido (se libera al cambiar de video)
+
+function esVideo(archivo) {
+  // algunos videos (.mkv, .mov) llegan sin tipo, por eso también se revisa la extensión
+  return archivo.type.startsWith("video") || /\.(mp4|webm|mov|mkv|avi|m4v|ogv)$/i.test(archivo.name);
+}
+
 function abrirVideo(archivo) {
-  if (!archivo || !archivo.type.startsWith("video")) return;
+  if (!archivo) return;
+  if (!esVideo(archivo)) { alertaHud("ESE ARCHIVO NO ES UN VIDEO"); return; }
   detenerCamara();
   video.srcObject = null;
-  video.src = URL.createObjectURL(archivo);
+  if (direccionVideo) URL.revokeObjectURL(direccionVideo);
+  direccionVideo = URL.createObjectURL(archivo);
+  video.src = direccionVideo;
   video.loop = false;
   iniciarRecorrido();
 }
@@ -198,6 +213,13 @@ $("boton-camara-2").addEventListener("click", abrirCamara);
 $("boton-pausa").addEventListener("click", () => {
   if (video.paused) { video.play(); $("boton-pausa").textContent = "Pausa"; }
   else              { video.pause(); $("boton-pausa").textContent = "Seguir"; }
+});
+
+video.addEventListener("error", () => {
+  // pasa, por ejemplo, con videos H.265/HEVC que el navegador no sabe reproducir
+  if (!video.currentSrc && !video.srcObject) return;
+  $("boton-pausa").disabled = true;
+  alertaHud("EL NAVEGADOR NO PUDO REPRODUCIR ESE VIDEO (PRUEBA CON MP4 H.264)");
 });
 
 video.addEventListener("ended", () => {
@@ -374,16 +396,71 @@ async function detectarGeneral(vw, vh) {
   }
   const buenas = nms(candidatas).slice(0, 15);
 
+  // ¿es de noche? (brillo promedio de la franja). De noche la carcasa amarilla no se ve y no confunde.
+  let suma = 0, muestras = 0;
+  for (let i = 0; i < pixeles.length; i += 64) { suma += (pixeles[i] + pixeles[i + 1] + pixeles[i + 2]) / 3; muestras++; }
+  const esNoche = suma / muestras < 70;
+
   const finales = [];
   for (const b of buenas) {
     // el color se saca de la imagen ya preparada (mismos pixeles que vio el modelo)
     const rx = Math.round(b.x1 * escala + padX), ry = Math.round(b.y1 * escala + padY);
     const rw = Math.max(1, Math.round((b.x2 - b.x1) * escala)), rh = Math.max(1, Math.round((b.y2 - b.y1) * escala));
     const recorte = ctxGeneral.getImageData(rx, ry, rw, rh).data;
-    const color = colorDelRecorte(recorte);
+    const colorLuces = colorDelRecorte(recorte);
+    if (!colorLuces) continue;
+    // de día se comprueba que haya una luz encendida de verdad (si no, es solo la carcasa amarilla)
+    let color = validarLuz(b, colorLuces);
+    if (!color && (colorLuces !== "yellow" || esNoche)) color = colorLuces;
     if (color) { b.clase = color; finales.push(b); }
   }
   return finales;
+}
+
+// =====================================================================
+//  5a. Filtros para quitar semáforos falsos
+// =====================================================================
+function dentroDeZona(c, vw, vh) {
+  const cx = (c.x1 + c.x2) / 2 / vw;
+  const cy = (c.y1 + c.y2) / 2 / vh;
+  return cx >= ZONA.x1 && cx <= ZONA.x2 && cy >= ZONA.y1 && cy <= ZONA.y2;
+}
+
+// Un semáforo de verdad tiene una luz ENCENDIDA. Un semáforo apagado, visto de lado o de otro
+// carril solo tiene la carcasa (amarilla casi siempre) y el modelo lo confunde con "amarillo".
+// Se cuentan los pixeles de la luz: rojo fuerte, verde fuerte y centro blanco brillante.
+const lienzoRecorte = document.createElement("canvas");
+const ctxRecorte = lienzoRecorte.getContext("2d", { willReadFrequently: true });
+
+function validarLuz(c, colorModelo) {
+  const w = Math.max(1, Math.round(c.x2 - c.x1)), h = Math.max(1, Math.round(c.y2 - c.y1));
+  lienzoRecorte.width = w;
+  lienzoRecorte.height = h;
+  ctxRecorte.drawImage(video, c.x1, c.y1, w, h, 0, 0, w, h);   // recorte con la resolución original del video
+  const datos = ctxRecorte.getImageData(0, 0, w, h).data;
+
+  let rojo = 0, verde = 0, blanco = 0;
+  for (let i = 0; i < datos.length; i += 4) {
+    const r = datos[i], g = datos[i + 1], b = datos[i + 2];
+    const v = Math.max(r, g, b), d = v - Math.min(r, g, b);
+    const s = v === 0 ? 0 : d / v * 255;
+    if (s < 60 && v > 235) { blanco++; continue; }            // centro blanco de una luz encendida
+    if (v < 140 || d === 0) continue;
+    let tono;
+    if (v === r) tono = 60 * (((g - b) / d) % 6);
+    else if (v === g) tono = 60 * ((b - r) / d + 2);
+    else tono = 60 * ((r - g) / d + 4);
+    if (tono < 0) tono += 360;
+    tono /= 2;                                                  // como OpenCV: de 0 a 179
+    if ((tono < 8 || tono > 170) && s > 110) rojo++;
+    else if (tono > 40 && tono < 90 && s > 80) verde++;
+  }
+  const area = w * h;
+  const minimoLuz = Math.max(8, area * 0.015);
+  if (rojo >= minimoLuz && rojo >= verde) return "red";       // rojo o verde fuerte gana sobre "amarillo" (la carcasa)
+  if (verde >= minimoLuz) return "green";
+  if (blanco >= Math.max(6, area * 0.01)) return colorModelo;   // luz encendida de otro color (amarillo)
+  return null;                                                  // no hay luz encendida: no es un semáforo prendido
 }
 
 // =====================================================================
@@ -396,12 +473,25 @@ async function detectar() {
     const vw = video.videoWidth, vh = video.videoHeight;
     const { tensor, escala, padX, padY } = prepararCuadro();
     const resultado = await sesion.run({ [sesion.inputNames[0]]: tensor });
-    cajas = leerSalida(resultado[sesion.outputNames[0]], escala, padX, padY, vw, vh);
+    let lista = leerSalida(resultado[sesion.outputNames[0]], escala, padX, padY, vw, vh);
+    // solo los que están dentro de la zona y tienen una luz encendida de verdad
+    lista = lista.filter((c) => dentroDeZona(c, vw, vh));
+    const validas = [];
+    for (const c of lista) {
+      const color = validarLuz(c, c.clase);
+      if (color) { c.clase = color; validas.push(c); }
+    }
+    lista = validas;
     // modo combinado (igual que en Python): si el del profe no ve nada, se usa el general
-    if (cajas.length === 0 && sesionGeneral) cajas = await detectarGeneral(vw, vh);
+    if (lista.length === 0 && sesionGeneral) {
+      lista = (await detectarGeneral(vw, vh)).filter((c) => dentroDeZona(c, vw, vh));
+    }
+    // el principal es el más grande y seguro (el más cercano a nosotros)
+    const puntaje = (c) => c.confianza * Math.sqrt((c.x2 - c.x1) * (c.y2 - c.y1));
+    lista.sort((p, q) => puntaje(q) - puntaje(p));
+    cajas = lista;
     $("ms").textContent = Math.round(performance.now() - inicio);
 
-    // el semáforo del que el modelo está más seguro (ya vienen ordenadas)
     const mejor = cajas[0] || null;
 
     // color más repetido en los últimos 5 cuadros (para que no parpadee)
@@ -413,6 +503,9 @@ async function detectar() {
       const veces = ultimosColores.filter((x) => x === c).length;
       if (veces > masRepetido) { masRepetido = veces; colorFinal = c; }
     }
+
+    // para confirmar un color tiene que salir en al menos 2 de los últimos 5 cuadros (quita detecciones de un solo cuadro)
+    if (masRepetido < 2) colorFinal = "ninguno";
 
     cuadrosAnalizados++;
     cuenta[colorFinal]++;
@@ -485,6 +578,15 @@ function dibujarCajas() {
   const escala = Math.max(ancho / video.videoWidth, alto / video.videoHeight);
   const offX = (ancho - video.videoWidth * escala) / 2;
   const offY = (alto - video.videoHeight * escala) / 2;
+
+  // la zona de detección (rectángulo punteado)
+  ctx.save();
+  ctx.setLineDash([8, 8]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(255,255,255,.35)";
+  ctx.strokeRect(ZONA.x1 * video.videoWidth * escala + offX, ZONA.y1 * video.videoHeight * escala + offY,
+                 (ZONA.x2 - ZONA.x1) * video.videoWidth * escala, (ZONA.y2 - ZONA.y1) * video.videoHeight * escala);
+  ctx.restore();
 
   ctx.lineWidth = 3;
   ctx.font = "700 13px Orbitron, sans-serif";

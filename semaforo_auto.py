@@ -45,6 +45,8 @@ def main():
         return
 
     fps = video.get(cv2.CAP_PROP_FPS)
+    if not fps or fps != fps:
+        fps = 30          # algunos videos no dicen sus fps
     ancho = int(video.get(cv2.CAP_PROP_FRAME_WIDTH))
     alto = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
@@ -80,7 +82,11 @@ def main():
             print("Procesando cuadro", numero, "de", total_cuadros)
 
         # el detector busca los semaforos en este cuadro (con el modo que elegimos)
-        lista = detector.detectar(cuadro, modo, CONFIANZA_MINIMA)
+        try:
+            lista = detector.detectar(cuadro, modo, CONFIANZA_MINIMA)
+        except FileNotFoundError as error:
+            print(error)
+            break
         detector.dibujar_cajas(cuadro, lista)
 
         # nos quedamos con el semaforo del que esta mas seguro
@@ -119,4 +125,5 @@ def main():
     print("Cuadros sin semaforo:", cuadros_sin_semaforo)
 
 
-main()
+if __name__ == "__main__":
+    main()

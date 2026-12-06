@@ -39,6 +39,8 @@ El modelo que nos dio el profe funciona bien con semáforos cercanos y con buena
 - `detector.py`: la parte de IA, con los tres modos de detección.
 - `servidor.py`: servidor sencillo para abrir la página.
 - `web/`: la página web (index.html, estilos.css, app.js y la carpeta lib con onnxruntime).
+- `pruebas/probar_cuadros.py`: prueba el detector con 60 cuadros reales (30 de noche y 30 de día) que ya tienen anotado el color correcto.
+- `RESULTADOS_PRUEBAS.md`: resultados de las pruebas y cómo se escogió la zona de detección.
 - `exportar_onnx.py`: pasa los modelos a ONNX para que corran en el navegador (se corre una vez).
 - `modelo/semaforos.onnx` y `modelo/yolov8s.onnx`: los modelos ya pasados a ONNX (los crea `exportar_onnx.py`).
 - `modelo/semaforos.pt`: el modelo del profe, entrenado para detectar semáforos.
@@ -84,6 +86,31 @@ y en el navegador se entra a `http://localhost:8000/web/index.html`. No hace fal
 Cuando detecta rojo el velocímetro baja hasta frenar, con amarillo baja la velocidad y con verde avanza. También tiene aviso por voz y se puede cambiar la confianza mínima.
 
 La página usa el modo combinado igual que el programa de Python: primero el modelo del profe y, si no ve ningún semáforo, el YOLOv8 normal revisando la parte de arriba del cuadro (así detecta los de noche y los lejanos). Si falta `yolov8s.onnx` solo usa el del profe.
+
+## Zona de detección y cómo no inventar semáforos
+
+Para que no marque cosas que no son semáforos, la detección tiene varios filtros (iguales en Python y en la página):
+
+- **Zona:** solo cuenta un semáforo si su centro cae dentro de un rectángulo (en la página se ve punteado). Así se ignoran los de las banquetas, los peatonales y los de otras calles. Está en `ZONA` de `detector.py` y de `web/app.js`.
+- **Luz encendida:** se revisa que dentro de la caja haya de verdad una luz roja o verde encendida (o un centro blanco brillante). Si solo está la carcasa amarilla, no se toma como semáforo.
+- **Forma:** un semáforo no es ni muy flaco ni muy ancho, así se quitan anuncios y postes.
+- **Confirmación:** un color tiene que salir en al menos 2 de los últimos 5 cuadros para creerle.
+
+## Pruebas
+
+Se sacaron 60 cuadros de `prueba1.mp4` (noche) y `prueba2.mp4` (día) y se anotó a ojo el color correcto en cada uno. Para repetir la prueba:
+
+```
+python pruebas/probar_cuadros.py
+```
+
+Con el modo combinado acierta 58 de 60 (28 de 30 de noche y 30 de 30 de día) y no inventa semáforos. Los detalles están en `RESULTADOS_PRUEBAS.md`.
+
+## Si algo falla
+
+- **"Falta el modelo .onnx":** hay que correr una vez `pip install onnx` y `python exportar_onnx.py`.
+- **La página va lenta:** abrirla con `python servidor.py` (así usa varios hilos del procesador) y, si el video es muy pesado (4K), usar uno de menor resolución.
+- **"El navegador no pudo reproducir ese video":** el video está en un formato que Chrome no sabe leer (por ejemplo H.265). Hay que pasarlo a MP4 H.264.
 
 ## Sobre los modelos
 
